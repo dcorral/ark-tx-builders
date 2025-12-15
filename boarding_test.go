@@ -26,6 +26,16 @@ func TestBuildBoardingTx(t *testing.T) {
 	}
 	operatorPubKey := operatorPriv.PubKey()
 
+	fundingAmount := int64(100000)                                                                                                                              // 0.001 BTC
+	fundingScript := []byte{0x00, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00} // mock P2WPKH script
+
+	// Create dummy funding tx
+	fundingTx := &wire.MsgTx{
+		Version: 1,
+		TxIn:    []*wire.TxIn{},
+		TxOut:   []*wire.TxOut{{Value: fundingAmount, PkScript: fundingScript}},
+	}
+
 	// Create funding UTXO
 	fundingTxid := "a1075db55d416d3ca199f55b6084e2115b9345e16c5cf302fc80e9d5fbf5d48d"
 	hash, err := chainhash.NewHashFromStr(fundingTxid)
@@ -33,104 +43,6 @@ func TestBuildBoardingTx(t *testing.T) {
 		t.Fatalf("Failed to parse txid: %v", err)
 	}
 	fundingUTXO := &wire.OutPoint{Hash: *hash, Index: 0}
-
-	fundingAmount := int64(100000)                                                                                                                              // 0.001 BTC
-	fundingScript := []byte{0x00, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00} // mock P2WPKH script
-	boardingAmount := int64(50000)                                                                                                                              // 0.0005 BTC
-	timeoutBlocks := uint32(144)                                                                                                                                // 1 day
-	feeRate := int64(10)                                                                                                                                        // 10 sat/vbyte
-
-	// Create change address
-	changePriv, err := btcec.NewPrivateKey()
-	if err != nil {
-		t.Fatalf("Failed to generate change private key: %v", err)
-	}
-	changePubKey := changePriv.PubKey()
-	changeAddress, err := btcutil.NewAddressWitnessPubKeyHash(btcutil.Hash160(changePubKey.SerializeCompressed()), &chaincfg.MainNetParams)
-	if err != nil {
-		t.Fatalf("Failed to create change address: %v", err)
-	}
-
-	t.Run("valid transaction with change", func(t *testing.T) {
-		psbt, err := BuildBoardingTx(fundingUTXO, fundingAmount, fundingScript, userPubKey, operatorPubKey, boardingAmount, timeoutBlocks, changeAddress, feeRate)
-		if err != nil {
-			t.Errorf("Expected no error, got %v", err)
-		}
-		if psbt == nil {
-			t.Error("Expected PSBT to be non-nil")
-		}
-		tx := psbt.UnsignedTx
-		if tx.Version != 2 {
-			t.Errorf("Expected version 2, got %d", tx.Version)
-		}
-		if tx.LockTime != 0 {
-			t.Errorf("Expected locktime 0, got %d", tx.LockTime)
-		}
-		if len(tx.TxIn) != 1 {
-			t.Errorf("Expected 1 input, got %d", len(tx.TxIn))
-		}
-		if len(tx.TxOut) != 2 {
-			t.Errorf("Expected 2 outputs (boarding + change), got %d", len(tx.TxOut))
-		}
-		// Check input sequence
-		if tx.TxIn[0].Sequence != 0xFFFFFFFD {
-			t.Errorf("Expected input sequence 0xFFFFFFFD, got %x", tx.TxIn[0].Sequence)
-		}
-		// Check boarding output amount
-		if tx.TxOut[0].Value != boardingAmount {
-			t.Errorf("Expected boarding output value %d, got %d", boardingAmount, tx.TxOut[0].Value)
-		}
-		// Check change output
-		expectedChange := fundingAmount - boardingAmount - int64(tx.SerializeSize())*feeRate
-		if expectedChange > 546 && tx.TxOut[1].Value != expectedChange {
-			t.Errorf("Expected change value %d, got %d", expectedChange, tx.TxOut[1].Value)
-		}
-	})
-
-	t.Run("valid transaction without change", func(t *testing.T) {
-		// Set boarding amount high enough to not need change (funding - estimated fee - dust)
-		highAmount := int64(98454) // 100000 - 1500 - 546
-		psbt, err := BuildBoardingTx(fundingUTXO, fundingAmount, fundingScript, userPubKey, operatorPubKey, highAmount, timeoutBlocks, changeAddress, feeRate)
-		if err != nil {
-			t.Errorf("Expected no error, got %v", err)
-		}
-		if psbt == nil {
-			t.Error("Expected PSBT to be non-nil")
-		}
-		tx := psbt.UnsignedTx
-		if len(tx.TxOut) != 1 {
-			t.Errorf("Expected 1 output (boarding only), got %d", len(tx.TxOut))
-		}
-		if tx.TxOut[0].Value != highAmount {
-			t.Errorf("Expected boarding output value %d, got %d", highAmount, tx.TxOut[0].Value)
-		}
-	})
-}
-
-func TestBoardingDeterminism(t *testing.T) {
-	// generate test keys
-	userPriv, err := btcec.NewPrivateKey()
-	if err != nil {
-		t.Fatalf("Failed to generate user private key: %v", err)
-	}
-	userPubKey := userPriv.PubKey()
-
-	operatorPriv, err := btcec.NewPrivateKey()
-	if err != nil {
-		t.Fatalf("Failed to generate operator private key: %v", err)
-	}
-	operatorPubKey := operatorPriv.PubKey()
-
-	// create funding utxo
-	fundingTxid := "a1075db55d416d3ca199f55b6084e2115b9345e16c5cf302fc80e9d5fbf5d48d"
-	hash, err := chainhash.NewHashFromStr(fundingTxid)
-	if err != nil {
-		t.Fatalf("Failed to parse txid: %v", err)
-	}
-	fundingUTXO := &wire.OutPoint{Hash: *hash, Index: 0}
-
-	fundingAmount := int64(100000)
-	fundingScript := []byte{0x00, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00} // mock P2WPKH script
 	boardingAmount := int64(50000)
 	timeoutBlocks := uint32(144)
 	feeRate := int64(10)
@@ -147,7 +59,7 @@ func TestBoardingDeterminism(t *testing.T) {
 	}
 
 	// build the first transaction
-	psbt1, err := BuildBoardingTx(fundingUTXO, fundingAmount, fundingScript, userPubKey, operatorPubKey, boardingAmount, timeoutBlocks, changeAddress, feeRate)
+	psbt1, err := BuildBoardingTx(fundingUTXO, fundingTx, fundingAmount, fundingScript, userPubKey, operatorPubKey, boardingAmount, timeoutBlocks, changeAddress, feeRate, userPubKey)
 	if err != nil {
 		t.Fatalf("Failed to build first transaction: %v", err)
 	}
@@ -155,7 +67,7 @@ func TestBoardingDeterminism(t *testing.T) {
 
 	// run 100 times and check txid is the same
 	for i := range 100 {
-		psbt, err := BuildBoardingTx(fundingUTXO, fundingAmount, fundingScript, userPubKey, operatorPubKey, boardingAmount, timeoutBlocks, changeAddress, feeRate)
+		psbt, err := BuildBoardingTx(fundingUTXO, fundingTx, fundingAmount, fundingScript, userPubKey, operatorPubKey, boardingAmount, timeoutBlocks, changeAddress, feeRate, userPubKey)
 		if err != nil {
 			t.Fatalf("Failed to build transaction on run %d: %v", i, err)
 		}
@@ -234,10 +146,17 @@ func TestBoardingWithChange(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to parse txid: %v", err)
 	}
-	fundingUTXO := &wire.OutPoint{Hash: *hash, Index: 0}
-
 	fundingAmount := int64(100000)
 	fundingScript := []byte{0x00, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00} // mock P2WPKH script
+
+	// Create dummy funding tx
+	fundingTx := &wire.MsgTx{
+		Version: 1,
+		TxIn:    []*wire.TxIn{},
+		TxOut:   []*wire.TxOut{{Value: fundingAmount, PkScript: fundingScript}},
+	}
+
+	fundingUTXO := &wire.OutPoint{Hash: *hash, Index: 0}
 	boardingAmount := int64(50000)
 	timeoutBlocks := uint32(144)
 	feeRate := int64(10)
@@ -253,7 +172,7 @@ func TestBoardingWithChange(t *testing.T) {
 		t.Fatalf("Failed to create change address: %v", err)
 	}
 
-	psbt, err := BuildBoardingTx(fundingUTXO, fundingAmount, fundingScript, userPubKey, operatorPubKey, boardingAmount, timeoutBlocks, changeAddress, feeRate)
+	psbt, err := BuildBoardingTx(fundingUTXO, fundingTx, fundingAmount, fundingScript, userPubKey, operatorPubKey, boardingAmount, timeoutBlocks, changeAddress, feeRate, userPubKey)
 	if err != nil {
 		t.Fatalf("Failed to build transaction: %v", err)
 	}

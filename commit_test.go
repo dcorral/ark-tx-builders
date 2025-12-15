@@ -39,7 +39,6 @@ func TestCommitmentSighashStability(t *testing.T) {
 		{Amount: 20000, ExitScript: []byte{0x51}}, // valid scripts
 		{Amount: 30000, ExitScript: []byte{0x52}},
 	}
-	connectorCount := 1
 	batchExpiry := uint32(144 * 24 * 30)
 	feeRate := int64(10)
 
@@ -52,7 +51,6 @@ func TestCommitmentSighashStability(t *testing.T) {
 		[]int64{boardingAmount},
 		[][]byte{boardingScript},
 		vtxoLeaves,
-		connectorCount,
 		operatorPubKey,
 		batchExpiry,
 		feeRate,
@@ -72,7 +70,6 @@ func TestCommitmentSighashStability(t *testing.T) {
 			[]int64{boardingAmount},
 			[][]byte{boardingScript},
 			vtxoLeaves,
-			connectorCount,
 			operatorPubKey,
 			batchExpiry,
 			feeRate,

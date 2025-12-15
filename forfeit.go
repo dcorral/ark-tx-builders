@@ -18,46 +18,31 @@ func BuildForfeitTx(
 	operatorPubKey *btcec.PublicKey,
 	feeRate int64,
 ) (*psbt.Packet, error) {
-	// Input validation
-	if vtxoOutPoint == nil || connectorOutPoint == nil {
-		return nil, fmt.Errorf("VTXO and connector outpoints cannot be nil")
-	}
-	if vtxoAmount <= 0 || connectorAmount <= 0 {
-		return nil, fmt.Errorf("VTXO and connector amounts must be positive")
-	}
-	if operatorPubKey == nil {
-		return nil, fmt.Errorf("operator public key cannot be nil")
-	}
-	if feeRate <= 0 {
-		return nil, fmt.Errorf("fee rate must be positive")
-	}
-
+	// TODO: validation
 	totalInput := vtxoAmount + connectorAmount
 
 	// estimate transaction size
+	// TODO: proper fee calculation
 	estimatedSize := 10 + 2*41 + 1*43 // rough estimate
-	estimatedFee := estimatedSize * int(feeRate)
-	if estimatedFee < 1000 {
-		estimatedFee = 1000
-	}
+	estimatedFee := max(estimatedSize*int(feeRate), 1000)
 
 	outputAmount := totalInput - int64(estimatedFee)
 	if outputAmount <= 0 {
 		return nil, fmt.Errorf("insufficient input for fee")
 	}
 
-	// Build output script: P2TR to operator (key path spend)
+	// build output script: p2tr to operator (key path spend)
 	outputKey := txscript.ComputeTaprootOutputKey(operatorPubKey, nil)
 	outputScript, err := txscript.PayToTaprootScript(outputKey)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create P2TR script: %w", err)
 	}
 
-	// Build transaction
+	// build transaction
 	tx := wire.NewMsgTx(2) // version 2
 	tx.LockTime = 0
 
-	// Add inputs: VTXO first, connector second
+	// add inputs: vtxo first, connector second
 	tx.AddTxIn(&wire.TxIn{
 		PreviousOutPoint: *vtxoOutPoint,
 		Sequence:         0xFFFFFFFF,
@@ -75,10 +60,7 @@ func BuildForfeitTx(
 
 	// Recalculate fee with actual size
 	actualSize := tx.SerializeSize()
-	actualFee := actualSize * int(feeRate)
-	if actualFee < 1000 {
-		actualFee = 1000
-	}
+	actualFee := max(actualSize*int(feeRate), 1000)
 
 	// Adjust output amount if fee differs
 	newOutputAmount := totalInput - int64(actualFee)

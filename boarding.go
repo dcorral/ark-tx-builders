@@ -19,6 +19,7 @@ import (
 // Calculates the correct fee.
 func BuildBoardingTx(
 	fundingUTXO *wire.OutPoint,
+	fundingTx *wire.MsgTx,
 	fundingAmount int64,
 	fundingScript []byte,
 	userPubKey *btcec.PublicKey,
@@ -28,6 +29,7 @@ func BuildBoardingTx(
 	timeoutBlocks uint32,
 	changeAddress btcutil.Address,
 	feeRate int64,
+	internalPubKey *btcec.PublicKey,
 ) (*psbt.Packet, error) {
 	// TODO: validation (skipping for code clarity)
 
@@ -40,6 +42,7 @@ func BuildBoardingTx(
 		return nil, fmt.Errorf("Failed to aggregate keys: %w", err)
 	}
 	scriptCollaborative := schnorr.SerializePubKey(aggPubKey.FinalKey)
+	scriptCollaborative = append(scriptCollaborative, txscript.OP_CHECKSIG)
 
 	// 2. UNILATERAL:
 	// <timeout>
@@ -53,6 +56,7 @@ func BuildBoardingTx(
 
 	scriptUnilateral := append(timeoutBytes, txscript.OP_CHECKSEQUENCEVERIFY, txscript.OP_DROP)
 	scriptUnilateral = append(scriptUnilateral, schnorr.SerializePubKey(userPubKey)...)
+	scriptUnilateral = append(scriptUnilateral, txscript.OP_CHECKSIG)
 
 	// merge into tr tree
 	leaves := []txscript.TapLeaf{
@@ -62,11 +66,11 @@ func BuildBoardingTx(
 	tapTree := txscript.AssembleTaprootScriptTree(leaves...)
 	root := tapTree.RootNode.TapHash()
 
-	// Unspendable internal key
-	unspendableKey := UnspendableKey()
+	// Internal key
+	internalKey := internalPubKey
 
 	// Compute the taproot output key
-	taprootKey := txscript.ComputeTaprootOutputKey(unspendableKey, root[:])
+	taprootKey := txscript.ComputeTaprootOutputKey(internalKey, root[:])
 
 	// Create the boarding output script (P2TR)
 	boardingScript, err := txscript.PayToTaprootScript(taprootKey)
@@ -142,17 +146,9 @@ func BuildBoardingTx(
 		return nil, fmt.Errorf("failed to create PSBT: %w", err)
 	}
 
-	updater, err := psbt.NewUpdater(ptx)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create PSBT updater: %w", err)
-	}
-
-	// Add witness utxo for funding input
-	witnessUtxo := &wire.TxOut{Value: fundingAmount, PkScript: fundingScript}
-	err = updater.AddInWitnessUtxo(witnessUtxo, 0)
-	if err != nil {
-		return nil, fmt.Errorf("failed to add witness utxo: %w", err)
-	}
+	// Add non-witness utxo for funding input
+	ptx.Inputs[0].NonWitnessUtxo = fundingTx
+	ptx.Inputs[0].SighashType = txscript.SigHashAll
 
 	return ptx, nil
 }

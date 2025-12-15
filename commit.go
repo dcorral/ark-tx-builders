@@ -56,7 +56,7 @@ func BuildCommitmentTx(
 	numInputs := len(operatorUTXOs) + len(boardingOutputs)
 	numOutputs := 2 // batch + connector
 	estimatedSize := 10 + 41*numInputs + 43*numOutputs
-	estimatedFee := max(estimatedSize*int(feeRate), 1000)
+	estimatedFee := max(estimatedSize*int(feeRate), 200)
 
 	totalOutput := batchAmount + connectorDustAmount + int64(estimatedFee)
 	if totalInput < totalOutput {
@@ -74,6 +74,7 @@ func BuildCommitmentTx(
 	binary.LittleEndian.PutUint32(expiryBytes, batchExpiry)
 	sweepScript := append(expiryBytes, txscript.OP_CHECKLOCKTIMEVERIFY, txscript.OP_DROP)
 	sweepScript = append(sweepScript, schnorr.SerializePubKey(operatorPubKey)...)
+	sweepScript = append(sweepScript, txscript.OP_CHECKSIG)
 
 	// create script tree with sweep and VTXO exit scripts
 	leaves := []txscript.TapLeaf{txscript.NewBaseTapLeaf(sweepScript)}
@@ -83,8 +84,8 @@ func BuildCommitmentTx(
 	tapTree := txscript.AssembleTaprootScriptTree(leaves...)
 	root := tapTree.RootNode.TapHash()
 
-	// unspendable internal key for batch
-	unspendableKey := UnspendableKey()
+	// internal key for batch
+	unspendableKey := operatorPubKey
 	batchTaprootKey := txscript.ComputeTaprootOutputKey(unspendableKey, root[:])
 	batchScript, err := txscript.PayToTaprootScript(batchTaprootKey)
 	if err != nil {
